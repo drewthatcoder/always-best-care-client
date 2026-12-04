@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { format } from 'date-fns';
 import { supabase } from '../supabase';
+import { formatDefaultServices, parseDefaultServiceIds } from '../defaultServices';
 import { approveBookingStatus } from '../approveBooking';
 import { CardSetupCanceled, getPaymentMethod, saveDefaultCard, type SavedCard } from '../payments';
 import { CARD_LOAD_FAILURE_MESSAGE, friendlyAlertMessage, isNetworkFailure, isUndeployedPaymentFunction } from '../userFacingError';
@@ -270,7 +271,7 @@ const ProfileScreen = ({ navigation }: any) => {
   const careFor       = profileBooking?.client_responsible_party || 'myself';
   const respEmail     = profileBooking?.client_responsible_party_email || userEmail;
   const respName      = profileBooking?.client_responsible_party_name || '';
-  const servicesRaw   = profileBooking?.service || '';
+  const servicesRaw = parseDefaultServiceIds(accountMeta?.default_services).join(', ');
   const hourStart     = profileBooking?.start_time || '';
   const hourEnd       = profileBooking?.end_time || '';
   const frequency     = profileBooking?.client_recurring_weekly || 'Not set';
@@ -503,9 +504,27 @@ const ProfileScreen = ({ navigation }: any) => {
     if (ok) setEditModal(null);
   };
   const saveServices = async () => {
-    const ids = editServices.map(serviceTokenToId).filter((id, index, all) => id && all.indexOf(id) === index);
-    const ok = await saveBookingField({ service: ids.join(', ') });
-    if (ok) setEditModal(null);
+    const value = formatDefaultServices(
+      editServices.map(serviceTokenToId).filter((id, index, all) => id && all.indexOf(id) === index)
+    );
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) {
+      Alert.alert('Not signed in', 'Log in again before saving.');
+      return;
+    }
+    // Account metadata only. saveBookingField copies a field onto every open
+    // booking, which replaced each visit's services with this list.
+    const { data, error } = await supabase.auth.updateUser({ data: { default_services: value } });
+    if (error || !data.user) {
+      Alert.alert('Could not save', friendlyAlertMessage(error, 'Your default services were not saved. Existing bookings were not changed.'));
+      return;
+    }
+    setAccountMeta((prev: any) => ({
+      ...(prev || {}),
+      ...(data.user?.user_metadata || {}),
+      default_services: value,
+    }));
+    setEditModal(null);
   };
   const saveHours = async () => {
     const h = HOURS_OPTIONS.find(o => o.id === editHour);
@@ -648,9 +667,11 @@ const ProfileScreen = ({ navigation }: any) => {
           </SectionCard>
 
           <SectionCard title="Services" icon="❤️">
+            <Text style={s.emptyText}>Defaults for new bookings. Existing visits keep the services they were booked with.</Text>
             <View style={s.tagsRow}>
               {serviceList.map((svc: string, i: number) => <Tag key={i} label={svc} />)}
             </View>
+            {serviceCount === 0 && <Text style={s.emptyText}>Not set</Text>}
             {serviceCount > 0 && (
               <View style={s.pricingSummary}>
                 <Text style={s.pricingSummaryTitle}>

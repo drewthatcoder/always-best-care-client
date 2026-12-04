@@ -28,6 +28,7 @@ import {
   subWeeks,
 } from 'date-fns';
 import { supabase } from '../supabase';
+import { parseDefaultServiceIds } from '../defaultServices';
 import { approveBookingStatus } from '../approveBooking';
 import { CONFIRM_FAILURE_MESSAGE, friendlyAlertMessage, isDuplicateKey, isNetworkFailure } from '../userFacingError';
 
@@ -301,10 +302,17 @@ const BookingScreen = () => {
     const sameAttempt = newBookingDate && isSameDay(newBookingDate, date);
     if (!sameAttempt) confirmAttemptRef.current = null;
     setNewBookingDate(date);
-    setSelectedServices([]);
     setSelectedHour('');
-    setServicePickerVisible(true);
     setPickerVisible(false);
+    let defaults: string[] = [];
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      defaults = parseDefaultServiceIds(user?.user_metadata?.default_services);
+    } catch {
+      defaults = [];
+    }
+    setSelectedServices(defaults);
+    setServicePickerVisible(true);
   };
 
   const finishConfirmedBooking = () => {
