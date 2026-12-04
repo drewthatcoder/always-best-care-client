@@ -135,11 +135,11 @@ export async function resolveClientZip(userId: string): Promise<string> {
 /**
  * Client zip -> providers who cover it -> their prices for that zip.
  *
- * provider_zip_codes is readable only by the provider who owns the row, so
- * the client cannot query that table. The membership check is the RLS
- * function client_may_read_provider_price. This query asks for rows in the
- * client's zip and drops null user_id, which is how the unlinked 95814 test
- * submission is excluded even if a policy would otherwise return it.
+ * The client calls client_zip_service_prices(). That function checks
+ * provider_zip_codes and returns only user_id, zip, service, price_cents,
+ * and created_at. The base table is not queried here, so contact columns
+ * are not available to the client. Null user_id rows, including the unlinked
+ * 95814 test submission, are excluded by the function and again below.
  */
 export async function loadAgreedServicePrices(): Promise<PriceBook> {
   const empty: PriceBook = { zip: '', agreedCents: {} };
@@ -149,12 +149,8 @@ export async function loadAgreedServicePrices(): Promise<PriceBook> {
     const zip = await resolveClientZip(sessionData.session.user.id);
     if (!zip) return empty;
 
-    const { data, error } = await supabase
-      .from('provider_service_pricing')
-      .select('user_id, zip, service, price_cents, created_at')
-      .eq('zip', zip)
-      .not('user_id', 'is', null);
-    if (error || !data) return { zip, agreedCents: {} };
+    const { data, error } = await supabase.rpc('client_zip_service_prices');
+    if (error || !Array.isArray(data)) return { zip, agreedCents: {} };
 
     return { zip, agreedCents: agreedCentsByService(data as PriceRow[], zip) };
   } catch {
