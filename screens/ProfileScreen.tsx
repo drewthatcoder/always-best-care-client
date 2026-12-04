@@ -271,7 +271,11 @@ const ProfileScreen = ({ navigation }: any) => {
   const careFor       = profileBooking?.client_responsible_party || 'myself';
   const respEmail     = profileBooking?.client_responsible_party_email || userEmail;
   const respName      = profileBooking?.client_responsible_party_name || '';
-  const servicesRaw = parseDefaultServiceIds(accountMeta?.default_services).join(', ');
+  // Missing default_services still shows the latest open booking, read-only.
+  // An explicit '' is a saved clear and stays empty. Load does not write metadata or bookings.
+  const servicesRaw = typeof accountMeta?.default_services === 'string'
+    ? parseDefaultServiceIds(accountMeta.default_services).join(', ')
+    : (profileBooking?.service || '');
   const hourStart     = profileBooking?.start_time || '';
   const hourEnd       = profileBooking?.end_time || '';
   const frequency     = profileBooking?.client_recurring_weekly || 'Not set';

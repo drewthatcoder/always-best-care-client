@@ -28,7 +28,7 @@ import {
   subWeeks,
 } from 'date-fns';
 import { supabase } from '../supabase';
-import { parseDefaultServiceIds } from '../defaultServices';
+import { prefilledServiceIds } from '../defaultServices';
 import { approveBookingStatus } from '../approveBooking';
 import { CONFIRM_FAILURE_MESSAGE, friendlyAlertMessage, isDuplicateKey, isNetworkFailure } from '../userFacingError';
 
@@ -307,7 +307,11 @@ const BookingScreen = () => {
     let defaults: string[] = [];
     try {
       const { data: { user } } = await supabase.auth.getUser();
-      defaults = parseDefaultServiceIds(user?.user_metadata?.default_services);
+      defaults = prefilledServiceIds(
+        user?.user_metadata?.default_services,
+        bookings,
+        format(new Date(), 'yyyy-MM-dd'),
+      );
     } catch {
       defaults = [];
     }
