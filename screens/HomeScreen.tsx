@@ -275,6 +275,14 @@ const HomeScreen = ({ navigation }: any) => {
                     );
                     return;
                   }
+                  if (svc.name === 'Bathing & Grooming') {
+                    Alert.alert(
+                      'Dressing Assistance',
+                      'Bathing usually includes help getting dressed afterward. Add Dressing Assistance when you choose services for the visit.',
+                      [{ text: 'OK', onPress: () => navigation.navigate('Booking') }]
+                    );
+                    return;
+                  }
                   navigation.navigate('Booking');
                 }}
               >

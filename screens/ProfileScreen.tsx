@@ -819,6 +819,19 @@ const ProfileScreen = ({ navigation }: any) => {
                         'Please call the agency at (916) 884-1983 to discuss how much time you need and the destination address.'
                       );
                     }
+                    if (!sel && svc.id === 'bathing' && !editServices.includes('dressing')) {
+                      Alert.alert(
+                        'Dressing Assistance',
+                        'Bathing usually includes help getting dressed afterward. Add Dressing Assistance?',
+                        [
+                          { text: 'Not now', style: 'cancel' },
+                          {
+                            text: 'Add Dressing Assistance',
+                            onPress: () => setEditServices(prev => (prev.includes('dressing') ? prev : [...prev, 'dressing'])),
+                          },
+                        ]
+                      );
+                    }
                     setEditServices(prev => sel ? prev.filter(x => x !== svc.id) : [...prev, svc.id]);
                   }}>
                     <Text style={s.serviceRowEmoji}>{svc.emoji}</Text>
