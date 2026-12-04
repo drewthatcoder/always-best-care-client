@@ -28,6 +28,7 @@ import {
 import { supabase } from '../supabase';
 import { approveBookingStatus } from '../approveBooking';
 import { CONFIRM_FAILURE_MESSAGE, friendlyAlertMessage, isDuplicateKey, isNetworkFailure } from '../userFacingError';
+import { loadAgreedServicePrices, servicePriceText, type PriceBook } from '../servicePricing';
 
 const COLORS = {
   primary:      'hsl(231, 41%, 48%)',
@@ -256,6 +257,7 @@ const BookingScreen = () => {
   const [zipModalVisible, setZipModalVisible] = useState(false);
   const [zipDraft, setZipDraft] = useState('');
   const [savingBooking, setSavingBooking] = useState(false);
+  const [priceBook, setPriceBook] = useState<PriceBook | null>(null);
   const savingRef = useRef(false);
   const confirmAttemptRef = useRef<{ id: string; key: string } | null>(null);
 
@@ -298,6 +300,15 @@ const BookingScreen = () => {
       .subscribe();
     return () => { supabase.removeChannel(channel); };
   }, [fetchBookings]);
+
+  useEffect(() => {
+    if (!servicePickerVisible) return;
+    let active = true;
+    loadAgreedServicePrices().then(book => {
+      if (active) setPriceBook(book);
+    });
+    return () => { active = false; };
+  }, [servicePickerVisible]);
 
   const handleAddBooking = async (date: Date) => {
     const sameAttempt = newBookingDate && isSameDay(newBookingDate, date);
@@ -742,10 +753,12 @@ const BookingScreen = () => {
               <View style={s.servicesGrid}>
                 {SERVICES.map(svc => {
                   const sel = selectedServices.includes(svc.id);
+                  const price = servicePriceText(priceBook, svc.id);
                   return (
                     <TouchableOpacity key={svc.id} style={[s.serviceCard, sel && s.serviceCardSel]} onPress={() => toggleService(svc.id)}>
                       <Text style={s.serviceEmoji}>{svc.emoji}</Text>
                       <Text style={[s.serviceLabel, sel && s.serviceLabelSel]}>{svc.label}</Text>
+                      {price ? <Text style={s.servicePrice}>{price}</Text> : null}
                       <View style={[s.serviceCheck, sel && s.serviceCheckSel]}>
                         {sel && <Text style={{ color: COLORS.white, fontSize: 10 }}>✓</Text>}
                       </View>
@@ -756,7 +769,15 @@ const BookingScreen = () => {
               {serviceCount > 0 && (
                 <View style={s.pricingBox}>
                   <Text style={s.pricingText}>{serviceCount} service{serviceCount > 1 ? 's' : ''} selected</Text>
-                  <Text style={s.pricingHint}>Pricing set by your provider.</Text>
+                  {selectedServices.map(id => {
+                    const label = SERVICES.find(svc => svc.id === id)?.label ?? id;
+                    const price = servicePriceText(priceBook, id);
+                    return (
+                      <Text key={id} style={s.pricingHint}>
+                        {price ? `${label} — ${price}` : label}
+                      </Text>
+                    );
+                  })}
                 </View>
               )}
               <Text style={[s.servicePickerSection, { marginTop: 20 }]}>Available Hours*</Text>
@@ -903,6 +924,7 @@ const s = StyleSheet.create({
   serviceEmoji:         { fontSize: 26, marginBottom: 6 },
   serviceLabel:         { fontSize: 11, color: COLORS.text, textAlign: 'center', fontWeight: '500' },
   serviceLabelSel:      { color: COLORS.primary, fontWeight: '600' },
+  servicePrice:         { fontSize: 11, fontWeight: '700', color: COLORS.primary, marginTop: 4, textAlign: 'center' },
   serviceCheck:         { position: 'absolute', bottom: 6, right: 6, width: 16, height: 16, borderRadius: 8, borderWidth: 1.5, borderColor: COLORS.border, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.white },
   serviceCheckSel:      { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
   pricingBox:           { backgroundColor: '#EEF2FF', borderRadius: 10, padding: 12, marginBottom: 8 },

@@ -18,6 +18,7 @@ import { supabase } from '../supabase';
 import { approveBookingStatus } from '../approveBooking';
 import { CardSetupCanceled, getPaymentMethod, saveDefaultCard, type SavedCard } from '../payments';
 import { CARD_LOAD_FAILURE_MESSAGE, friendlyAlertMessage, isNetworkFailure, isUndeployedPaymentFunction } from '../userFacingError';
+import { loadAgreedServicePrices, servicePriceText, type PriceBook } from '../servicePricing';
 
 const COLORS = {
   primary:      '#3D52A0',
@@ -157,6 +158,7 @@ const ProfileScreen = ({ navigation }: any) => {
   const [statePickerVisible, setStatePickerVisible] = useState(false);
   const [freqPickerVisible, setFreqPickerVisible]   = useState(false);
   const [profileLoaded, setProfileLoaded] = useState(false);
+  const [priceBook, setPriceBook] = useState<PriceBook | null>(null);
   const [savedCard, setSavedCard] = useState<SavedCard | null>(null);
   const [cardLoading, setCardLoading] = useState(true);
   const [cardLoadFailed, setCardLoadFailed] = useState(false);
@@ -219,6 +221,7 @@ const ProfileScreen = ({ navigation }: any) => {
       const pending = (bks || []).filter((b: any) => b.status === 'pending_client');
       setPendingShifts(pending);
       setProfileLoaded(true);
+      setPriceBook(await loadAgreedServicePrices());
       await loadSavedCard();
     } catch (err: unknown) {
       if (isNetworkFailure(err) || isAuthRetryableFetchError(err)) showCardLoadFailure();
@@ -656,7 +659,14 @@ const ProfileScreen = ({ navigation }: any) => {
                 <Text style={s.pricingSummaryTitle}>
                   {serviceCount} service{serviceCount > 1 ? 's' : ''} selected
                 </Text>
-                <Text style={s.pricingSummaryHint}>Pricing set by your provider.</Text>
+                {serviceList.map((svc: string, i: number) => {
+                  const price = servicePriceText(priceBook, svc);
+                  return (
+                    <Text key={`${svc}-${i}`} style={s.pricingSummaryHint}>
+                      {price ? `${svc} — ${price}` : svc}
+                    </Text>
+                  );
+                })}
               </View>
             )}
             <EditBtn label="Edit Services" onPress={() => openEdit('services')} disabled={!profileLoaded} />
@@ -811,6 +821,7 @@ const ProfileScreen = ({ navigation }: any) => {
               <Text style={s.modalTitle}>Edit Services</Text>
               {ALL_SERVICES.map(svc => {
                 const sel = editServices.includes(svc.id);
+                const price = servicePriceText(priceBook, svc.id);
                 return (
                   <TouchableOpacity key={svc.id} style={[s.serviceRow, sel && s.serviceRowSel]} onPress={() => {
                     if (!sel && svc.id === 'transport') {
@@ -836,6 +847,7 @@ const ProfileScreen = ({ navigation }: any) => {
                   }}>
                     <Text style={s.serviceRowEmoji}>{svc.emoji}</Text>
                     <Text style={[s.serviceRowLabel, sel && { color: COLORS.primary, fontWeight: '600' }]}>{svc.label}</Text>
+                    {price ? <Text style={s.serviceRowPrice}>{price}</Text> : null}
                     {sel && <Text style={{ color: COLORS.primary }}>✓</Text>}
                   </TouchableOpacity>
                 );
@@ -977,6 +989,7 @@ const s = StyleSheet.create({
   serviceRowSel:      { backgroundColor: COLORS.tagBg, borderWidth: 1, borderColor: COLORS.primary },
   serviceRowEmoji:    { fontSize: 20, marginRight: 10 },
   serviceRowLabel:    { flex: 1, fontSize: 14, color: COLORS.text },
+  serviceRowPrice:    { fontSize: 12, fontWeight: '700', color: COLORS.primary, marginLeft: 8, maxWidth: 130, textAlign: 'right' },
   radioGroup:         { marginBottom: 8 },
   radioRow:           { flexDirection: 'row', alignItems: 'center', marginBottom: 10 },
   radioOuter:         { width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: COLORS.border, alignItems: 'center', justifyContent: 'center', marginRight: 10 },
