@@ -24,26 +24,22 @@ import {
   subMonths,
   isSameMonth,
   isSameDay,
-  addWeeks,
-  subWeeks,
 } from 'date-fns';
 import { supabase } from '../supabase';
 import { approveBookingStatus } from '../approveBooking';
 import { CONFIRM_FAILURE_MESSAGE, friendlyAlertMessage, isDuplicateKey, isNetworkFailure } from '../userFacingError';
+import { loadAgreedServicePrices, servicePriceText, type PriceBook } from '../servicePricing';
 
 const COLORS = {
   primary:      'hsl(231, 41%, 48%)',
   primaryLight: 'rgba(74,91,166,0.12)',
   danger:       '#DC2626',
-  dangerLight:  '#FEE2E2',
   success:      '#16A34A',
-  successLight: '#DCFCE7',
   background:   '#FFFFFF',
   surface:      '#F5F5F5',
   border:       '#E0E0E0',
   text:         '#1A1A2E',
   textMuted:    '#6B7280',
-  todayBg:      '#FEFCE8',
   white:        '#FFFFFF',
 };
 
@@ -79,6 +75,17 @@ const showTransportationNotice = () => {
   Alert.alert(
     'Transportation',
     `Please call the agency at ${AGENCY_PHONE_DISPLAY} to discuss how much time you need and the destination address.`
+  );
+};
+
+const showDressingAssistanceNotice = (onAdd: () => void) => {
+  Alert.alert(
+    'Dressing Assistance',
+    'Bathing usually includes help getting dressed afterward. Add Dressing Assistance to this visit?',
+    [
+      { text: 'Not now', style: 'cancel' },
+      { text: 'Add Dressing Assistance', onPress: onAdd },
+    ]
   );
 };
 
@@ -194,8 +201,6 @@ interface Booking {
   client_phone: string | null;
 }
 
-type ViewMode = 'week' | 'month';
-
 const HOUR_BLOCKS = [
   { label: 'Mornings',   start: 6,  end: 12 },
   { label: 'Afternoons', start: 12, end: 18 },
@@ -233,9 +238,7 @@ const getAltTimeSlots = (shift: Booking): string[] => {
 };
 
 const BookingScreen = () => {
-  const [currentDate, setCurrentDate]         = useState(new Date());
   const [selectedDate, setSelectedDate]       = useState<Date | null>(null);
-  const [viewMode, setViewMode]               = useState<ViewMode>('month');
   const [bookings, setBookings]               = useState<Booking[]>([]);
   const [loading, setLoading]                 = useState(true);
   const [updating, setUpdating]               = useState<string | null>(null);
@@ -254,6 +257,7 @@ const BookingScreen = () => {
   const [zipModalVisible, setZipModalVisible] = useState(false);
   const [zipDraft, setZipDraft] = useState('');
   const [savingBooking, setSavingBooking] = useState(false);
+  const [priceBook, setPriceBook] = useState<PriceBook | null>(null);
   const savingRef = useRef(false);
   const confirmAttemptRef = useRef<{ id: string; key: string } | null>(null);
 
@@ -296,6 +300,15 @@ const BookingScreen = () => {
       .subscribe();
     return () => { supabase.removeChannel(channel); };
   }, [fetchBookings]);
+
+  useEffect(() => {
+    if (!servicePickerVisible) return;
+    let active = true;
+    loadAgreedServicePrices().then(book => {
+      if (active) setPriceBook(book);
+    });
+    return () => { active = false; };
+  }, [servicePickerVisible]);
 
   const handleAddBooking = async (date: Date) => {
     const sameAttempt = newBookingDate && isSameDay(newBookingDate, date);
@@ -509,10 +522,6 @@ const BookingScreen = () => {
     return days;
   };
 
-  const generateWeekDays = (base: Date): Date[] =>
-    Array.from({ length: 7 }, (_, i) => addDays(startOfWeek(base), i));
-
-  const days = viewMode === 'month' ? generateMonthDays(currentDate) : generateWeekDays(currentDate);
   const WEEK_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
   const getBookingsForDate = (date: Date) =>
@@ -557,6 +566,11 @@ const BookingScreen = () => {
   const toggleService = (id: string) => {
     const adding = !selectedServices.includes(id);
     if (adding && id === 'transport') showTransportationNotice();
+    if (adding && id === 'bathing' && !selectedServices.includes('dressing')) {
+      showDressingAssistanceNotice(() => {
+        setSelectedServices(prev => (prev.includes('dressing') ? prev : [...prev, 'dressing']));
+      });
+    }
     setSelectedServices(prev =>
       prev.includes(id) ? prev.filter(s => s !== id) : [...prev, id]
     );
@@ -607,6 +621,14 @@ const BookingScreen = () => {
 
       <ScrollView contentContainerStyle={s.scroll}>
         <Text style={s.pageTitle}>Book a Home Care Appointment</Text>
+
+        <TouchableOpacity
+          style={s.addBtn}
+          onPress={() => { setPickerMonth(selectedDate || new Date()); setPickerVisible(true); }}
+        >
+          <Text style={s.addBtnText}>📅  Add a Booking</Text>
+        </TouchableOpacity>
+        <Text style={s.sidebarHint}>Opens a calendar to pick the visit date, then services and hours.</Text>
 
         {pendingShifts.length > 0 && (
           <View style={s.section}>
@@ -666,62 +688,7 @@ const BookingScreen = () => {
           </View>
         )}
 
-        <View style={s.toggleRow}>
-          {(['week', 'month'] as ViewMode[]).map(mode => (
-            <TouchableOpacity key={mode} style={[s.toggleBtn, viewMode === mode && s.toggleBtnActive]} onPress={() => setViewMode(mode)}>
-              <Text style={[s.toggleText, viewMode === mode && s.toggleTextActive]}>{mode === 'week' ? 'Week View' : 'Month View'}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-
-        <View style={s.navRow}>
-          <View style={s.navButtons}>
-            <TouchableOpacity style={s.navBtn} onPress={() => setCurrentDate(subMonths(currentDate, 12))}><Text style={s.navIcon}>«</Text></TouchableOpacity>
-            <TouchableOpacity style={[s.navBtn, s.navBorderL]} onPress={() => setCurrentDate(viewMode === 'month' ? subMonths(currentDate, 1) : subWeeks(currentDate, 1))}><Text style={s.navIcon}>‹</Text></TouchableOpacity>
-            <Text style={s.navLabel}>{format(currentDate, 'MMM yyyy')}</Text>
-            <TouchableOpacity style={[s.navBtn, s.navBorderL]} onPress={() => setCurrentDate(viewMode === 'month' ? addMonths(currentDate, 1) : addWeeks(currentDate, 1))}><Text style={s.navIcon}>›</Text></TouchableOpacity>
-            <TouchableOpacity style={[s.navBtn, s.navBorderL]} onPress={() => setCurrentDate(addMonths(currentDate, 12))}><Text style={s.navIcon}>»</Text></TouchableOpacity>
-          </View>
-        </View>
-
-        <View style={s.calContainer}>
-          <View style={s.weekHeaderRow}>
-            {WEEK_LABELS.map(d => <View key={d} style={s.weekHeaderCell}><Text style={s.weekHeaderText}>{d}</Text></View>)}
-          </View>
-          <View style={s.daysGrid}>
-            {days.map((day, i) => {
-              const inMonth  = isSameMonth(day, currentDate);
-              const isToday  = isSameDay(day, today);
-              const isSel    = selectedDate && isSameDay(day, selectedDate);
-              const dayBooks = getBookingsForDate(day);
-              return (
-                <TouchableOpacity key={i} style={[s.dayCell, { minHeight: viewMode === 'week' ? 100 : 72 }, !inMonth && viewMode === 'month' && s.dayCellOut, isToday && s.dayCellToday, isSel && s.dayCellSelected]} onPress={() => setSelectedDate(day)} activeOpacity={0.7}>
-                  <Text style={[s.dayNum, isToday && s.dayNumToday, !inMonth && viewMode === 'month' && s.dayNumOut]}>{format(day, 'd')}</Text>
-                  {dayBooks.length > 0 && (
-                    <View>
-                      {dayBooks.slice(0, 2).map(b => (
-                        <View key={b.id} style={[s.dayBadge, b.status === 'pending_client' && s.dayBadgePending, b.status === 'approved' && s.dayBadgeApproved, b.status === 'cancelled' && s.dayBadgeCancelled]}>
-                          <Text style={[s.dayBadgeText, b.status === 'cancelled' && s.dayBadgeCancelledText]} numberOfLines={1}>
-                            {b.status === 'cancelled' ? 'Cancelled' : b.service.split(',')[0]}
-                          </Text>
-                        </View>
-                      ))}
-                      {dayBooks.length > 2 && <Text style={s.moreText}>+{dayBooks.length - 2}</Text>}
-                    </View>
-                  )}
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </View>
-
         <View style={s.sidebar}>
-          <Text style={s.sidebarTitle}>Bookings</Text>
-          <Text style={s.sidebarHint}>Tap a date to select it, then add a booking.</Text>
-          <TouchableOpacity style={s.addBtn} onPress={() => { setPickerMonth(selectedDate || new Date()); setPickerVisible(true); }}>
-            <Text style={s.addBtnText}>📅  Add a Booking</Text>
-          </TouchableOpacity>
-
           {loading && <ActivityIndicator color={COLORS.primary} style={{ marginVertical: 16 }} />}
 
           {selectedDate && (
@@ -786,10 +753,12 @@ const BookingScreen = () => {
               <View style={s.servicesGrid}>
                 {SERVICES.map(svc => {
                   const sel = selectedServices.includes(svc.id);
+                  const price = servicePriceText(priceBook, svc.id);
                   return (
                     <TouchableOpacity key={svc.id} style={[s.serviceCard, sel && s.serviceCardSel]} onPress={() => toggleService(svc.id)}>
                       <Text style={s.serviceEmoji}>{svc.emoji}</Text>
                       <Text style={[s.serviceLabel, sel && s.serviceLabelSel]}>{svc.label}</Text>
+                      {price ? <Text style={s.servicePrice}>{price}</Text> : null}
                       <View style={[s.serviceCheck, sel && s.serviceCheckSel]}>
                         {sel && <Text style={{ color: COLORS.white, fontSize: 10 }}>✓</Text>}
                       </View>
@@ -800,7 +769,15 @@ const BookingScreen = () => {
               {serviceCount > 0 && (
                 <View style={s.pricingBox}>
                   <Text style={s.pricingText}>{serviceCount} service{serviceCount > 1 ? 's' : ''} selected</Text>
-                  <Text style={s.pricingHint}>Pricing set by your provider.</Text>
+                  {selectedServices.map(id => {
+                    const label = SERVICES.find(svc => svc.id === id)?.label ?? id;
+                    const price = servicePriceText(priceBook, id);
+                    return (
+                      <Text key={id} style={s.pricingHint}>
+                        {price ? `${label} — ${price}` : label}
+                      </Text>
+                    );
+                  })}
                 </View>
               )}
               <Text style={[s.servicePickerSection, { marginTop: 20 }]}>Available Hours*</Text>
@@ -896,41 +873,10 @@ const s = StyleSheet.create({
   altTimeSection:   { marginTop: 10 },
   altTimeHint:      { fontSize: 13, color: COLORS.textMuted, marginBottom: 8 },
   altTimePicker:    { borderWidth: 1, borderColor: COLORS.border, borderRadius: 8, padding: 12, marginBottom: 10 },
-  toggleRow:        { flexDirection: 'row', gap: 8, marginBottom: 12 },
-  toggleBtn:        { paddingVertical: 8, paddingHorizontal: 18, borderRadius: 8, borderWidth: 1, borderColor: COLORS.primary, backgroundColor: COLORS.background },
-  toggleBtnActive:  { backgroundColor: COLORS.primary },
-  toggleText:       { fontSize: 13, fontWeight: '600', color: COLORS.primary },
-  toggleTextActive: { color: COLORS.white },
-  navRow:           { flexDirection: 'row', marginBottom: 10 },
-  navButtons:       { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: COLORS.border, borderRadius: 8, overflow: 'hidden' },
-  navBtn:           { paddingHorizontal: 10, paddingVertical: 8 },
-  navBorderL:       { borderLeftWidth: 1, borderLeftColor: COLORS.border },
-  navIcon:          { fontSize: 18, color: COLORS.text },
-  navLabel:         { paddingHorizontal: 12, fontSize: 14, fontWeight: '600', color: COLORS.text, minWidth: 90, textAlign: 'center' },
-  calContainer:     { borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, overflow: 'hidden', marginBottom: 20 },
-  weekHeaderRow:    { flexDirection: 'row', backgroundColor: COLORS.surface, borderBottomWidth: 1, borderBottomColor: COLORS.border },
-  weekHeaderCell:   { flex: 1, alignItems: 'center', paddingVertical: 8 },
-  weekHeaderText:   { fontSize: 12, fontWeight: '600', color: COLORS.textMuted },
-  daysGrid:         { flexDirection: 'row', flexWrap: 'wrap' },
-  dayCell:          { width: '14.28%', padding: 4, borderBottomWidth: 1, borderRightWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.background },
-  dayCellOut:       { backgroundColor: '#FAFAFA' },
-  dayCellToday:     { backgroundColor: COLORS.todayBg },
-  dayCellSelected:  { borderWidth: 2, borderColor: COLORS.primary },
-  dayNum:           { fontSize: 12, fontWeight: '500', color: COLORS.text },
-  dayNumToday:      { color: COLORS.primary, fontWeight: '700' },
-  dayNumOut:        { color: COLORS.textMuted },
-  dayBadge:         { backgroundColor: COLORS.primaryLight, borderRadius: 3, paddingHorizontal: 3, paddingVertical: 1, marginBottom: 2 },
-  dayBadgePending:  { backgroundColor: COLORS.dangerLight },
-  dayBadgeApproved: { backgroundColor: COLORS.successLight },
-  dayBadgeCancelled:{ backgroundColor: '#F3F4F6' },
-  dayBadgeText:     { fontSize: 9, color: COLORS.primary, fontWeight: '600' },
-  dayBadgeCancelledText: { color: COLORS.textMuted, textDecorationLine: 'line-through' },
-  moreText:         { fontSize: 9, color: COLORS.textMuted },
   sidebar:          { paddingTop: 4 },
-  sidebarTitle:     { fontSize: 18, fontWeight: '700', color: COLORS.text, marginBottom: 4 },
   sidebarHint:      { fontSize: 13, color: COLORS.textMuted, marginBottom: 14 },
-  addBtn:           { flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.primary, paddingVertical: 11, paddingHorizontal: 20, borderRadius: 8, alignSelf: 'flex-start', marginBottom: 20 },
-  addBtnText:       { color: COLORS.white, fontWeight: '600', fontSize: 14 },
+  addBtn:           { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.primary, paddingVertical: 16, paddingHorizontal: 20, borderRadius: 10, alignSelf: 'stretch', marginBottom: 8 },
+  addBtnText:       { color: COLORS.white, fontWeight: '700', fontSize: 17 },
   selectedSection:  { borderTopWidth: 1, borderTopColor: COLORS.border, paddingTop: 14, marginBottom: 14 },
   selectedLabel:    { fontSize: 14, fontWeight: '600', color: COLORS.text, marginBottom: 8 },
   noBookings:       { fontSize: 13, color: COLORS.textMuted },
@@ -978,6 +924,7 @@ const s = StyleSheet.create({
   serviceEmoji:         { fontSize: 26, marginBottom: 6 },
   serviceLabel:         { fontSize: 11, color: COLORS.text, textAlign: 'center', fontWeight: '500' },
   serviceLabelSel:      { color: COLORS.primary, fontWeight: '600' },
+  servicePrice:         { fontSize: 11, fontWeight: '700', color: COLORS.primary, marginTop: 4, textAlign: 'center' },
   serviceCheck:         { position: 'absolute', bottom: 6, right: 6, width: 16, height: 16, borderRadius: 8, borderWidth: 1.5, borderColor: COLORS.border, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.white },
   serviceCheckSel:      { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
   pricingBox:           { backgroundColor: '#EEF2FF', borderRadius: 10, padding: 12, marginBottom: 8 },
