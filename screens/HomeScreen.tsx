@@ -15,6 +15,7 @@ import { format } from 'date-fns';
 import { useFocusEffect } from '@react-navigation/native';
 import BrandLogo from '../components/BrandLogo';
 import { supabase } from '../supabase';
+import { loadAgreedServicePrices, servicePriceText, type PriceBook } from '../servicePricing';
 
 // ── Colours ───────────────────────────────────────────────────────────────────
 const COLORS = {
@@ -76,6 +77,7 @@ const HomeScreen = ({ navigation }: any) => {
   const [unreadCount, setUnreadCount]     = useState(0);
   const [loading, setLoading]             = useState(true);
   const [refreshing, setRefreshing]       = useState(false);
+  const [priceBook, setPriceBook]         = useState<PriceBook | null>(null);
 
   const fetchData = useCallback(async () => {
     const { data: { user } } = await supabase.auth.getUser();
@@ -106,6 +108,7 @@ const HomeScreen = ({ navigation }: any) => {
       .eq('user_id', user.id)
       .eq('read', false);
     setUnreadCount(count || 0);
+    setPriceBook(await loadAgreedServicePrices());
 
     setLoading(false);
     setRefreshing(false);
@@ -262,7 +265,9 @@ const HomeScreen = ({ navigation }: any) => {
         <View style={s.section}>
           <Text style={s.sectionTitle}>Our Services</Text>
           <View style={s.servicesGrid}>
-            {SERVICES.map((svc, i) => (
+            {SERVICES.map((svc, i) => {
+              const price = servicePriceText(priceBook, svc.name);
+              return (
               <TouchableOpacity
                 key={i}
                 style={s.serviceCard}
@@ -275,14 +280,24 @@ const HomeScreen = ({ navigation }: any) => {
                     );
                     return;
                   }
+                  if (svc.name === 'Bathing & Grooming') {
+                    Alert.alert(
+                      'Dressing Assistance',
+                      'Bathing usually includes help getting dressed afterward. Add Dressing Assistance when you choose services for the visit.',
+                      [{ text: 'OK', onPress: () => navigation.navigate('Booking') }]
+                    );
+                    return;
+                  }
                   navigation.navigate('Booking');
                 }}
               >
                 <Text style={s.serviceEmoji}>{svc.emoji}</Text>
                 <Text style={s.serviceName}>{svc.name}</Text>
                 <Text style={s.serviceDesc}>{svc.desc}</Text>
+                {price ? <Text style={s.servicePrice}>{price}</Text> : null}
               </TouchableOpacity>
-            ))}
+              );
+            })}
           </View>
         </View>
 
@@ -345,6 +360,7 @@ const s = StyleSheet.create({
   serviceEmoji:     { fontSize: 30, marginBottom: 8 },
   serviceName:      { fontSize: 15, fontWeight: '700', color: COLORS.text, marginBottom: 4 },
   serviceDesc:      { fontSize: 13, color: COLORS.textMuted },
+  servicePrice:     { fontSize: 12, fontWeight: '700', color: COLORS.primary, marginTop: 6 },
 
   footer:           { textAlign: 'center', fontSize: 13, color: COLORS.textMuted, marginTop: 8, paddingBottom: 20 },
 });
