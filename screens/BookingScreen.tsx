@@ -26,6 +26,7 @@ import {
   isSameDay,
 } from 'date-fns';
 import { supabase } from '../supabase';
+import { prefilledServiceIds } from '../defaultServices';
 import { approveBookingStatus } from '../approveBooking';
 import { CONFIRM_FAILURE_MESSAGE, friendlyAlertMessage, isDuplicateKey, isNetworkFailure } from '../userFacingError';
 import { loadAgreedServicePrices, servicePriceText, type PriceBook } from '../servicePricing';
@@ -314,10 +315,21 @@ const BookingScreen = () => {
     const sameAttempt = newBookingDate && isSameDay(newBookingDate, date);
     if (!sameAttempt) confirmAttemptRef.current = null;
     setNewBookingDate(date);
-    setSelectedServices([]);
     setSelectedHour('');
-    setServicePickerVisible(true);
     setPickerVisible(false);
+    let defaults: string[] = [];
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      defaults = prefilledServiceIds(
+        user?.user_metadata?.default_services,
+        bookings,
+        format(new Date(), 'yyyy-MM-dd'),
+      );
+    } catch {
+      defaults = [];
+    }
+    setSelectedServices(defaults);
+    setServicePickerVisible(true);
   };
 
   const finishConfirmedBooking = () => {
